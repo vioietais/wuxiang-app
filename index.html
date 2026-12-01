@@ -1,17 +1,116 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="zh-CN">
 <head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
-  <meta name="theme-color" content="#fff7ed" />
-  <meta name="apple-mobile-web-app-capable" content="yes" />
-  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
-  <title>无相 · 今天吃什么</title>
-  <link rel="icon" type="image/png" href="assets/icon-1024.png" />
-  <link rel="stylesheet" href="src/style.css" />
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+<meta name="theme-color" content="#fff7ed" />
+<title>无相 · 今天吃什么</title>
 </head>
 <body>
-  <div id="app"></div>
-  <script type="module" src="src/main.js"></script>
+<div id="app">
+  <header class="topbar">
+    <div>
+      <h1>无相</h1>
+      <p class="subtitle">今天吃什么 · 只推荐菜名</p>
+    </div>
+    <button id="menuBtn" class="icon-btn" aria-label="菜单">☰</button>
+  </header>
+
+  <!-- 顶部菜单：收藏 / 历史 / 全部菜谱 / 添加菜谱 / 导出 / 导入 -->
+  <div id="topMenu" class="top-menu" hidden>
+    <button data-menu="all">📖 全部菜谱</button>
+    <button data-menu="add">➕ 添加菜谱</button>
+    <button data-menu="favorites">⭐ 我的收藏</button>
+    <button data-menu="history">🕘 最近 7 天历史</button>
+    <button data-menu="export">📤 导出数据</button>
+    <button data-menu="import">📥 导入数据</button>
+    <input type="file" id="importFile" accept=".json,application/json" hidden />
+  </div>
+
+  <main>
+    <!-- 今日推荐 -->
+    <section id="view-today" class="view">
+      <p class="hint" id="todayDate"></p>
+      <p class="hint">下面 9 道是供你挑着做的选项，不是让你一天做 9 道。</p>
+      <div id="todayList"></div>
+      <p class="hint small">点「换一道」只换那一道；点「我吃过了」会记入今天的历史，最近 3 天不再推荐它。</p>
+    </section>
+
+    <!-- 冰箱反查 -->
+    <section id="view-fridge" class="view" hidden>
+      <h2>冰箱里有什么？</h2>
+      <p class="hint">只勾主料和辅料。盐、糖、油、生抽、老抽、醋、料酒、姜、蒜、葱、鸡精、胡椒粉、淀粉、香油默认家里都有，不用勾。</p>
+      <div class="fridge-input-row">
+        <input id="fridgeInput" type="text" placeholder="手动输入食材，如 西红柿" />
+        <button id="fridgeAddBtn" class="btn">添加</button>
+      </div>
+      <div id="fridgeTags" class="tags"></div>
+      <div id="fridgeSelected" class="tags selected-tags"></div>
+      <div class="filter-row" role="group" aria-label="缺失筛选">
+        <button class="chip filter-chip active" data-max-missing="0">只看全齐</button>
+        <button class="chip filter-chip" data-max-missing="1">允许缺 1 样</button>
+        <button class="chip filter-chip" data-max-missing="2">允许缺 2 样</button>
+      </div>
+      <button id="fridgeClearBtn" class="btn ghost">清空已选食材</button>
+      <div id="fridgeResults"></div>
+    </section>
+
+    <!-- 随机抽菜 -->
+    <section id="view-random" class="view" hidden>
+      <h2>随机抽菜</h2>
+      <div class="filter-row">
+        <label>餐次
+          <select id="randomMeal">
+            <option value="全部">全部</option>
+            <option>早餐</option>
+            <option>午餐</option>
+            <option>晚餐</option>
+          </select>
+        </label>
+        <label>分类
+          <select id="randomCategory">
+            <option value="全部">全部</option>
+            <option>荤菜</option>
+            <option>素菜</option>
+            <option>汤</option>
+            <option>主食</option>
+          </select>
+        </label>
+      </div>
+      <button id="drawBtn" class="btn big">🎲 抽一道菜</button>
+      <div id="drawImage" class="draw-image" hidden></div>
+      <div id="drawResult" class="draw-result">点上面按钮，抽一道今天的菜</div>
+      <div id="drawActions" hidden>
+        <button id="drawAteBtn" class="btn">我吃过了</button>
+        <button id="drawFavBtn" class="btn ghost">⭐ 收藏</button>
+        <button id="drawDetailBtn" class="btn ghost">看详情</button>
+      </div>
+    </section>
+
+    <!-- 子页面：全部菜谱 / 收藏 / 历史 / 添加菜谱（从顶部菜单进入，点两次能到） -->
+    <section id="view-panel" class="view" hidden>
+      <button id="panelBackBtn" class="btn ghost">← 返回今日推荐</button>
+      <h2 id="panelTitle"></h2>
+      <div id="panelBody"></div>
+    </section>
+  </main>
+
+  <!-- 菜品详情弹窗 -->
+  <div id="detailModal" class="modal" hidden>
+    <div class="modal-card">
+      <button id="detailCloseBtn" class="icon-btn" aria-label="关闭">✕</button>
+      <div id="detailBody"></div>
+    </div>
+  </div>
+
+  <div id="toast" class="toast" hidden></div>
+
+  <nav class="bottom-nav">
+    <button data-tab="today" class="active">🍽️<span>今日推荐</span></button>
+    <button data-tab="fridge">🧊<span>冰箱反查</span></button>
+    <button data-tab="random">🎲<span>随机抽菜</span></button>
+  </nav>
+</div>
+<script type="module" src="/src/main.js"></script>
 </body>
 </html>
