@@ -1,7 +1,7 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
   <!-- 无相启动图标：浅灰 iOS 圆角底 + 红花 + 黄花心（按用户发的参考图做的矢量版） -->
   <rect x="0" y="0" width="1024" height="1024" rx="230" ry="230" fill="#E3E3E3"/>
-  <g transform="translate(512,512)">
+  <g transform="translate(512,512) scale(1.8)">
     <!-- 小花瓣：深红尖瓣，上下左右 -->
     <g fill="#E53935">
       <path d="M0,20 C-70,-50 -95,-130 0,-210 C95,-130 70,-50 0,20 Z"/>
