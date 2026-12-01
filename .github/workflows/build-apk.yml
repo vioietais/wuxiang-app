@@ -25,6 +25,8 @@ jobs:
           java-version: '21'
 
       - name: Install Android SDK commandline-tools
+        env:
+          ANDROID_HOME: /usr/local/lib/android/sdk
         run: |
           sudo apt-get update && sudo apt-get install -y wget unzip
           mkdir -p $ANDROID_HOME/cmdline-tools
@@ -34,7 +36,7 @@ jobs:
           mv cmdline-tools latest || true
           rm cmdline-tools.zip
           yes | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager --licenses > /dev/null 2>&1 || true
-          $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager --install "platform-tools" "platforms;android-34" "build-tools;34.0.0"
+          $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager --install "platform-tools" "platforms;android-35" "build-tools;35.0.0"
 
       - name: Install npm dependencies
         run: npm install
@@ -48,11 +50,20 @@ jobs:
       - name: Sync web assets to Android
         run: npx cap sync android
 
+      - name: Generate launcher icon from assets/icon.svg
+        run: |
+          npm install -D @capacitor/assets@4.0.0
+          npx @capacitor/assets generate --android --iconBackgroundColor '#E3E3E3' --splashBackgroundColor '#fff7ed'
+
       - name: Patch AndroidManifest.xml (zero-permission + portrait lock)
         run: |
           MANIFEST="android/app/src/main/AndroidManifest.xml"
           sed -i '/<uses-permission android:name="android.permission.INTERNET" \/>/d' "$MANIFEST"
           sed -i 's|<activity\(.*\)android:name=".MainActivity"|<activity\1android:name=".MainActivity"\n            android:screenOrientation="portrait"|' "$MANIFEST"
+          echo "--- AndroidManifest.xml ---"
+          cat "$MANIFEST"
+          echo "--- launcher icons ---"
+          ls android/app/src/main/res/mipmap-xxxhdpi/ | head -20
 
       - name: Build debug APK
         run: |
