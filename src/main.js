@@ -5,17 +5,18 @@ import { getKV, setKV, getAll, putItem, deleteItem } from './lib/db.js'
 import { exportBackup, readImportFile } from './lib/backup.js'
 import { compressImageFile, dishImageHTML } from './lib/image.js'
 
+// ---------- 状态 ----------
 let seedDishes = []
 let userDishes = []
 let hiddenIds = new Set()
 let favoriteIds = new Set()
-let history = []
-let fridgeHave = []
-let dailyPick = null
+let history = [] // [{ id, dishId, name, date, ts }]
+let fridgeHave = [] // 已规范化（标准名）的食材数组
+let dailyPick = null // { date, '荤菜': [dish], '素菜': [dish], '汤': [dish] }
 let currentRandom = null
 let maxMissing = 0
-let panelMode = null
-let pendingAddImage = null
+let panelMode = null // 'all' | 'add' | 'favorites' | 'history'
+let pendingAddImage = null // 添加菜谱时待保存的压缩后图片 data URL，未选图为 null
 
 const $ = (sel) => document.querySelector(sel)
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]))
@@ -29,6 +30,8 @@ function toast(msg) {
   toastTimer = setTimeout(() => { el.hidden = true }, 2200)
 }
 
+// ---------- 菜谱加载与合并 ----------
+// 种子 JSON 只读；用户菜存在 IndexedDB；显示时合并，同名以用户版为准。
 async function loadSeed() {
   const base = import.meta.env.BASE_URL
   const indexRes = await fetch(`${base}recipes/index.json`)
@@ -65,7 +68,7 @@ function mergedDishes() {
     if (hiddenIds.has(d.id)) continue
     byName.set(d.name, d)
   }
-  for (const d of userDishes) byName.set(d.name, d)
+  for (const d of userDishes) byName.set(d.name, d) // 同名以用户版为准
   return [...byName.values()]
 }
 
@@ -73,10 +76,12 @@ function findDish(id) {
   return mergedDishes().find((d) => d.id === id) || null
 }
 
+// ---------- 今日推荐 ----------
 function ensureDailyPick() {
   const today = todayStr()
   const all = mergedDishes()
   if (dailyPick && dailyPick.date === today) {
+    // 当天已保存：按 id 还原；若有菜被删/隐藏了，只补缺的那类，不整套重置。
     const resolved = { date: today, '荤菜': [], '素菜': [], '汤': [] }
     let changed = false
     for (const cat of ['荤菜', '素菜', '汤']) {
@@ -129,6 +134,7 @@ function renderToday() {
   el.innerHTML = html
 }
 
+// ---------- 冰箱反查 ----------
 function allIngredients() {
   const set = new Set()
   for (const d of mergedDishes()) {
@@ -156,7 +162,7 @@ function renderFridgeResults() {
   }
   const results = matchFridge(mergedDishes(), fridgeHave, maxMissing)
   if (results.length === 0) {
-    el.innerHTML = '<p class="empty">按当前筛选没有符合的菜，试试"允许缺 2 样"，或多勾几个食材。</p>'
+    el.innerHTML = '<p class="empty">按当前筛选没有符合的菜，试试“允许缺 2 样”，或多勾几个食材。</p>'
     return
   }
   el.innerHTML = results.map(({ dish, ratio, missing }) => {
@@ -188,6 +194,7 @@ function toggleFridgeIngredient(raw) {
   renderFridgeResults()
 }
 
+// ---------- 随机抽菜 ----------
 let drawTimer = null
 function doDraw() {
   const meal = $('#randomMeal').value
@@ -222,6 +229,7 @@ function doDraw() {
   }, 900)
 }
 
+// ---------- 历史 / 收藏 ----------
 async function addHistory(dish) {
   const entry = {
     id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
@@ -263,10 +271,28 @@ function historyLast7Days() {
     .sort((a, b) => b.ts - a.ts)
 }
 
+// ---------- 详情 ----------
+// 已有菜品加/换照片：把带 imageData 的用户版记录写进 userDishes，
+// 合并时同名用户版优先于种子菜，所以种子菜也能加图，不用改种子文件。
+async function saveDishImage(dish, imageData) {
+  const record = { ...dish }
+  if (imageData) record.imageData = imageData
+  else delete record.imageData
+  await putItem('userDishes', record)
+  const i = userDishes.findIndex((d) => d.id === record.id)
+  if (i >= 0) userDishes[i] = record
+  else userDishes.push(record)
+  toast(imageData ? '照片已保存' : '已去掉照片')
+  openDetail(record.id)
+  renderToday()
+  if (panelMode) renderPanel()
+}
+
 function openDetail(dishId) {
   const dish = findDish(dishId)
   if (!dish) return
   const fav = favoriteIds.has(dish.id) ? '★ 已收藏' : '☆ 收藏'
+  const hasImage = !!(dish.imageData && String(dish.imageData).startsWith('data:image/'))
   $('#detailBody').innerHTML = `
     ${dishImageHTML(dish, 'dish-img large')}
     <h2>${esc(dish.name)}</h2>
@@ -274,13 +300,38 @@ function openDetail(dishId) {
     <p class="meta">适合：${esc((dish.meals || []).join('、'))}</p>
     <p class="meta">主要食材：${esc((dish.ingredients || []).join('、'))}</p>
     <p class="hint">做法请自己请教别人或看教学视频，这里只推荐菜名。</p>
+    <div class="form-field">
+      <label>展示图片</label>
+      <label class="btn ghost" for="detailPhotoInput" style="display:inline-block;cursor:pointer;">📷 ${hasImage ? '换一张照片' : '添加照片'}</label>
+      <input type="file" id="detailPhotoInput" accept="image/*" hidden />
+      <button class="btn ghost" type="button" id="detailPhotoRemoveBtn" ${hasImage ? '' : 'hidden'}>不用照片</button>
+      <p class="hint small">照片只存在你手机本地，导出数据时会一起带走。</p>
+    </div>
     <div class="actions" style="display:flex;gap:10px;flex-wrap:wrap;margin-top:16px;">
       <button class="btn" data-action="ate" data-id="${esc(dish.id)}">我吃过了</button>
       <button class="btn ghost" data-action="fav" data-id="${esc(dish.id)}">${fav}</button>
     </div>`
   $('#detailModal').hidden = false
+  const photoInput = $('#detailPhotoInput')
+  if (photoInput) {
+    photoInput.addEventListener('change', async () => {
+      const file = photoInput.files && photoInput.files[0]
+      if (!file) return
+      try {
+        const dataUrl = await compressImageFile(file)
+        await saveDishImage(dish, dataUrl)
+      } catch (err) {
+        toast(err && err.message ? err.message : '图片保存失败，换一张试试')
+      }
+    })
+  }
+  const removeBtn = $('#detailPhotoRemoveBtn')
+  if (removeBtn) {
+    removeBtn.addEventListener('click', async () => { await saveDishImage(dish, null) })
+  }
 }
 
+// ---------- 子页面 ----------
 function showPanel(mode) {
   panelMode = mode
   document.querySelectorAll('#view-today, #view-fridge, #view-random').forEach((v) => { v.hidden = true })
@@ -392,6 +443,7 @@ function renderPanel() {
   }
 }
 
+// ---------- 导出 / 导入 ----------
 async function doExport() {
   const payload = {
     version: 1,
@@ -414,6 +466,7 @@ async function doImport(file) {
   try {
     const data = await readImportFile(file)
     if (!data || typeof data !== 'object') throw new Error('备份文件格式不对')
+    // 按 id 合并，同 id 以导入文件为准。
     for (const d of data.userDishes || []) {
       const i = userDishes.findIndex((x) => x.id === d.id)
       if (i >= 0) userDishes[i] = d; else userDishes.push(d)
@@ -436,6 +489,7 @@ async function doImport(file) {
   }
 }
 
+// ---------- 事件 ----------
 document.addEventListener('click', async (e) => {
   const btn = e.target.closest('[data-action]')
   const menuBtn = e.target.closest('[data-menu]')
@@ -539,6 +593,7 @@ $('#drawDetailBtn').addEventListener('click', () => {
   if (currentRandom) openDetail(currentRandom.id)
 })
 
+// ---------- 启动 ----------
 async function init() {
   try {
     await loadSeed()
