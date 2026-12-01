@@ -43,7 +43,7 @@ jobs:
         run: npm run build
 
       - name: Add Android platform
-        run: npx cap add android --force
+        run: npx cap add android
 
       - name: Sync web assets to Android
         run: npx cap sync android
